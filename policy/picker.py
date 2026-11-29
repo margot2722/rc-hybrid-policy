@@ -868,6 +868,9 @@ def _normalise(text):
     return _normalise_text(text)       # the synonyms now live with the parser (parse.py)
 
 
+# Bolt-to-hole grasp this much further down the shank, so the pads clear the head when they open
+# (otherwise the head catches on a pad, tilts and jams in the bore). The M16 is short: it stays as it was.
+HOLE_GRIP_LOWER = {"m16": 0.0, "m24": 0.02, "m30": 0.02}
 PAD_X_HALF = 0.014       # half width of a finger pad across the opening direction
 STAND_TILTS = (math.radians(45.0), math.radians(30.0))
 STAND_JITTER = ((0.0, 0.0), (-0.012, 0.003), (-0.006, 0.005), (-0.018, 0.002))  # (along shank, deeper) per empty grasp
@@ -1264,7 +1267,7 @@ def _plan_bolt_hole(self, parts, fxy, fyaw, Rf, info, target=None):
     self.hole_tries = getattr(self, "hole_tries", 0) + 1
     head, tip = _head_end(arm, bolt, d / 2)
     u = (tip - head) / max(np.linalg.norm(tip - head), 1e-6)       # head -> tip, on the table
-    s_grip = head_h + 0.0135 + 0.004                                 # just below the head, clear of it
+    s_grip = head_h + 0.0135 + 0.004 + HOLE_GRIP_LOWER.get(size, 0.0)   # below the head, pads clear of it
     grip = head + u * s_grip
     bore = fxy + Rf @ bore_local
     info.update(mode="bolt_hole", bolt=(grip.round(3).tolist(), round(L, 3)), size=size, bore=bore.round(3).tolist())
@@ -1320,8 +1323,10 @@ def _bolt_hole_wps(self, zn, head_in_x, grip, Rg, grasp_z, a, bore, tip_below, p
         (np.r_[tcp_xy - 0.06 * zn[:2], place_z + tip_below + 0.06 + dz], Rp, CLOSED, SLOW_D * 1.5, 4),
         (np.r_[tcp_xy, place_z + tip_below + 0.03 + dz], Rp, CLOSED, SLOW_D, 4),
         (np.r_[tcp_xy, place_z + dz], Rp, CLOSED, SLOW_D * 0.6, 6),
-        (np.r_[tcp_xy, place_z + dz], Rp, OPEN, SLOW_D, 14),
-        (np.r_[tcp_xy - 0.06 * zn[:2], place_z + 0.02 + dz], Rp, OPEN, SLOW_D, 0),
+        (np.r_[tcp_xy, place_z + dz], Rp, 0.5, SLOW_D * 0.3, 10),         # open slowly just above the chamfer
+        (np.r_[tcp_xy, place_z + dz], Rp, OPEN, SLOW_D * 0.3, 14),
+        (np.r_[tcp_xy, place_z + 0.03 + dz], Rp, OPEN, SLOW_D * 0.5, 0),  # straight up, clear of the head
+        (np.r_[tcp_xy - 0.06 * zn[:2], place_z + 0.03 + dz], Rp, OPEN, SLOW_D, 0),
         (np.r_[tcp_xy - 0.06 * zn[:2], 0.30], Rp, OPEN, MAX_D, 0),
         (look_p, look_R, OPEN, MAX_D, 0),
     ]
