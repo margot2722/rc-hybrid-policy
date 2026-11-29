@@ -85,6 +85,7 @@ class PickerPolicy(Policy):
                 held = True
             print(f"[picker] ep={ep} step={step} grasp check: {'held' if held else 'EMPTY, abort'}", flush=True)
             if not held:
+                self.planner.empty_grasps = getattr(self.planner, "empty_grasps", 0) + 1
                 self.plan, self.plan_start, k = abort, step, 0
         chunk = self.plan[k:k + 16]
         for idx, abort in self.checks:

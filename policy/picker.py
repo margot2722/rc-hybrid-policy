@@ -218,7 +218,11 @@ class Planner:
             # ... or names a bolt size that no bolt in sight has ("the M16 bolt" beside a lying M24)
             sized = {c["size"] for c in clauses if c["kind"] in ("bolt", None) and c.get("size") in BOLTS}
             unseen = any(not any(_is_bolt(p) and _bolt_size(p) == sz for p in free) for sz in sized)
-            if seen_bolts < _bolts_named(low) or unseen:
+            # ... or the goal picture fills the M16 hole and no M16 is in sight (it leans on the block)
+            side = getattr(self, "side", None) or {}
+            m16_goal = (side.get("bore_m16") or 0.0) >= G.SIDE_FILLED and not any(
+                _is_bolt(p) and _bolt_size(p) == "m16" for p in free)
+            if seen_bolts < _bolts_named(low) or unseen or m16_goal:
                 for ln in P.find_leaners(rgb, cyan, cp, cR, arm.cam_fovy, fxy, Rf)[:1]:
                     lp = {"lean": True, "xy": fxy + Rf @ np.array([LEAN_FACE_X + LEAN_AXIS_OUT, ln["y"]]),
                           "lean_y": ln["y"], "axis": Rf[:, 0].copy(), "length": 0.050, "width": 0.016, "hexness": 0.0,
@@ -865,7 +869,9 @@ def _normalise(text):
 
 
 PAD_X_HALF = 0.014       # half width of a finger pad across the opening direction
-STAND_TILTS = (math.radians(45.0), math.radians(30.0))
+STAND_TILTS = (math.radians(45.0), math.radians(30.0), math.radians(55.0))   # 55: far-out bolts (no safe approach)
+STAND_JITTER = ((0.0, 0.0), (-0.012, 0.003), (-0.006, 0.005), (-0.018, 0.002))  # (along shank, deeper) per empty grasp
+BOLT_W_M24 = 0.031       # bolt outline width from this up: an M24 or M30 head, never an M16
 LEAN_TRIES = 2
 LEAN_FACE_X = 0.125      # the block face bolts lean on, fixture frame
 LEAN_GRIP_OUT = 0.031    # TCP this far out from the face: the finger links (24 mm half width) clear the block
@@ -953,8 +959,13 @@ def _bolt_size(p):
         return p.get("lean_size", "m16")
     if p.get("size") in BOLTS:
         return p["size"]
-    L = p["length"]
-    return "m16" if L < 0.073 else ("m24" if L < 0.102 else "m30")
+    L, W = p["length"], p.get("width", 0.0)
+    by_len = "m16" if L < 0.073 else ("m24" if L < 0.102 else "m30")
+    # the outline's width is the head across corners (M16 24 mm AF, M24 36, M30 46) and does not shrink in
+    # shadow like the length does: a short but wide outline is an M24 seen short
+    if W and by_len == "m16" and W >= BOLT_W_M24:
+        return "m24"
+    return by_len
 
 
 def _nut_af(p):
@@ -1707,7 +1718,12 @@ def _plan_bolt_standing_tray(self, parts, fxy, fyaw, Rf, tray, info, target=None
     u = (tip - head) / max(np.linalg.norm(tip - head), 1e-6)
     total = length + head_h
     s_grip = total - 0.0135 - 0.006                 # near the tip, pads clear of the end
+    # after an empty grasp check, move the grasp along the shank and a little deeper, and swap the tilt order
+    eg = getattr(self, "empty_grasps", 0)
+    ds, dz = STAND_JITTER[eg % len(STAND_JITTER)]
+    s_grip += ds
     grip = head + u * s_grip
+    tilts = STAND_TILTS if eg % 2 == 0 else tuple(reversed(STAND_TILTS))
     _, Rl = arm.tip(LOOK_Q)
     cur = math.atan2(Rl[1, 1], Rl[0, 1])
     gyaw = _near_yaw(math.atan2(u[1], u[0]) + math.pi / 2, cur, math.pi)
@@ -1728,10 +1744,10 @@ def _plan_bolt_standing_tray(self, parts, fxy, fyaw, Rf, tray, info, target=None
     u3 = np.r_[u, 0.0]
     tipd = 0.138 - (0.024 / 0.067) * (d / 2)       # closed pad tips below the TCP
     release = float(np.clip((d + 0.020 + 0.018) / 0.153, 0.3, 0.6))   # open just past the shank
-    for pick_tilt in STAND_TILTS:
+    for pick_tilt in tilts:
         cp_, sp_ = math.cos(pick_tilt), math.sin(pick_tilt)
         av = -cp_ * up - sp_ * u3                   # approach: down and towards the head
-        ad = tipd + (0.002 + PAD_X_HALF * sp_ - d / 2) / cp_   # lowest pad corner 2 mm off the table
+        ad = tipd + (0.002 + PAD_X_HALF * sp_ - d / 2) / cp_ + dz   # lowest pad corner 2 mm off the table
         y = np.cross(up, u3)
         if y[:2] @ Rg[:2, 1] < 0:
             y = -y
