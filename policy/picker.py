@@ -869,7 +869,7 @@ def _normalise(text):
 
 
 PAD_X_HALF = 0.014       # half width of a finger pad across the opening direction
-STAND_TILTS = (math.radians(45.0), math.radians(30.0), math.radians(55.0))   # 55: far-out bolts (no safe approach)
+STAND_TILTS = (math.radians(45.0), math.radians(30.0))
 STAND_JITTER = ((0.0, 0.0), (-0.012, 0.003), (-0.006, 0.005), (-0.018, 0.002))  # (along shank, deeper) per empty grasp
 BOLT_W_M24 = 0.031       # bolt outline width from this up: an M24 or M30 head, never an M16
 LEAN_TRIES = 2
@@ -1723,7 +1723,7 @@ def _plan_bolt_standing_tray(self, parts, fxy, fyaw, Rf, tray, info, target=None
     ds, dz = STAND_JITTER[eg % len(STAND_JITTER)]
     s_grip += ds
     grip = head + u * s_grip
-    tilts = STAND_TILTS if eg % 2 == 0 else tuple(reversed(STAND_TILTS))
+    tilts = STAND_TILTS if eg % 2 == 0 else ()     # odd tries: skip the tilted grasp, take the flat one below
     _, Rl = arm.tip(LOOK_Q)
     cur = math.atan2(Rl[1, 1], Rl[0, 1])
     gyaw = _near_yaw(math.atan2(u[1], u[0]) + math.pi / 2, cur, math.pi)
